@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Case · PayPromise</title><link rel="stylesheet" href="/styles.css">
+</head><body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="/">Pay<span>Promise</span><small>← All dues</small></a>
+    <div id="topActions" style="display:flex;gap:8px;flex-wrap:wrap"></div>
+  </header>
+  <div id="banner"></div>
+
+  <div class="grid two">
+    <div class="grid">
+      <form class="card" id="f">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;margin-bottom:12px;gap:8px">
+          <h2 style="margin:0" id="title">New case</h2><span id="pill"></span>
+        </div>
+        <div class="grid form">
+          <div class="full"><label>Buyer name</label><input name="buyer_name" required></div>
+          <div><label>WhatsApp number</label><input name="buyer_phone" inputmode="tel" placeholder="98765 43210"></div>
+          <div><label>Invoice no.</label><input name="invoice_number"></div>
+          <div><label>Amount (₹)</label><input name="amount" inputmode="decimal" required></div>
+          <div><label>Invoice date</label><input name="invoice_date" type="date"></div>
+          <div><label>Agreed due date</label><input name="due_date" type="date"></div>
+          <div><label>Buyer's promise date</label><input name="promise_date" type="date"></div>
+          <div class="full"><label>Private notes</label><textarea name="notes" style="min-height:60px"></textarea></div>
+        </div>
+
+        <h3 style="margin:20px 0 4px">Reminder messages</h3>
+        <div class="small muted" style="margin-bottom:10px">Placeholders fill in live when you send: <code>{buyer} {amount} {invoice} {due_date} {days_overdue} {interest} {total} {link}</code></div>
+        <div id="reminders"></div>
+
+        <div class="savebar">
+          <button class="btn primary" id="save">Save changes</button>
+          <button type="button" class="btn danger" id="del" style="display:none">Delete case</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="grid" id="side" style="display:none">
+      <div class="card">
+        <div class="small muted">Claimable today</div>
+        <div class="big num" id="s-total"></div>
+        <div class="kv"><span>Invoice amount</span><b class="num" id="s-amt"></b></div>
+        <div class="kv"><span>Days overdue</span><b class="num" id="s-days"></b></div>
+        <div class="kv"><span>MSMED interest <span class="small muted" id="s-rate"></span></span><b class="num" id="s-int"></b></div>
+        <div class="kv"><span>Legal due date (45-day cap)</span><b id="s-legal"></b></div>
+        <div id="disp"></div>
+        <div style="display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-top:12px">
+          <div class="connect"><code id="s-link"></code><button class="btn sm" type="button" onclick="copy($('#s-link').textContent)">Copy</button></div>
+          <a class="btn" id="s-open" target="_blank" style="justify-content:center">Open buyer's page ↗</a>
+          <button class="btn primary" id="paid" type="button" style="justify-content:center">Mark as paid</button>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Activity</h3>
+        <ul class="timeline" id="tl"></ul>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="/app.js"></script>
+<script>
+const q = new URLSearchParams(location.search);
+let ID = q.get('id'), C = null;
+const STAGES = ['Gentle', 'Firm', 'Final'];
+
+function fillForm(c) {
+  const f = $('#f');
+  f.buyer_name.value = c.buyerName || ''; f.buyer_phone.value = c.buyerPhone || ''; f.invoice_number.value = c.invoiceNo || '';
+  f.amount.value = c.amount || ''; f.invoice_date.value = c.invoiceDate || ''; f.due_date.value = c.agreedDueDate || '';
+  f.promise_date.value = c.promiseDate || ''; f.notes.value = c.notes || '';
+}
+function renderReminders(list) {
+  $('#reminders').innerHTML = [0, 1, 2].map((i) => {
+    const r = list[i] || { stage: STAGES[i], text: '' };
+    return `<div class="reminder">
+      <div class="head"><b>${i + 1}. ${esc(r.stage)}</b>
+        <span class="small muted">${r.sentAt ? 'Sent ' + fmtTime(r.sentAt) : 'Not sent yet'}</span></div>
+      <textarea data-i="${i}" data-stage="${esc(r.stage)}">${esc(r.text)}</textarea>
+      ${r.filled ? `<div class="preview">${esc(r.filled)}</div>
+      <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+        <a class="btn wa sm" href="${r.whatsapp}" target="_blank" onclick="markSent(${i})">Send on WhatsApp</a>
+        <button type="button" class="btn sm" onclick="copy(C.reminders[${i}].filled)">Copy message</button>
+      </div>` : ''}
+    </div>`;
+  }).join('');
+}
+function renderSide(c) {
+  $('#side').style.display = '';
+  $('#title').textContent = c.buyerName;
+  $('#pill').innerHTML = pill(c.status) + (c.source === 'claude' ? '<span class="src">created via Claude</span>' : '');
+  $('#s-total').textContent = inr(c.total);
+  $('#s-amt').textContent = inr(c.amount);
+  $('#s-days').textContent = c.daysOverdue || '0';
+  $('#s-int').textContent = inr(c.interest);
+  $('#s-rate').textContent = '(' + (c.bankRate * 3).toFixed(2) + '% p.a.)';
+  $('#s-legal').textContent = fmtDate(c.legalDueDate);
+  $('#s-link').textContent = c.buyerLink;
+  $('#s-open').href = c.buyerLink;
+  $('#paid').textContent = c.state === 'paid' ? 'Re-open case' : 'Mark as paid';
+  $('#disp').innerHTML = c.dispute && c.dispute.open
+    ? `<div class="banner" style="background:var(--blue-2);color:var(--blue);margin:12px 0 0"><b>Buyer dispute:</b> ${esc(c.dispute.reason)}<br><button type="button" class="btn sm" style="margin-top:6px" onclick="save({resolve_dispute:true})">Mark resolved</button></div>` : '';
+  $('#tl').innerHTML = (c.events || []).map((e) => `<li class="${e.type}">${esc(e.text)}<time>${fmtTime(e.at)}</time></li>`).join('') || '<li>No activity yet</li>';
+  $('#del').style.display = '';
+  $('#topActions').innerHTML = `<a class="btn" href="${c.buyerLink}" target="_blank">Buyer page ↗</a>`;
+}
+function collect() {
+  const f = $('#f');
+  const body = {};
+  ['buyer_name','buyer_phone','invoice_number','amount','invoice_date','due_date','promise_date','notes'].forEach((k) => (body[k] = f[k].value));
+  if (C && (C.promiseDate || '') === body.promise_date) delete body.promise_date; // unchanged
+  if (!body.invoice_date) delete body.invoice_date;
+  body.reminders = [...document.querySelectorAll('#reminders textarea')].map((t) => {
+    const prev = C && C.reminders && C.reminders[+t.dataset.i];
+    return { stage: t.dataset.stage, text: t.value, sentAt: prev ? prev.sentAt : null };
+  }).filter((r) => r.text.trim());
+  return body;
+}
+async function save(extra) {
+  if (ID && !C) return; // case not loaded yet: never save an empty form over it
+  const btn = $('#save'); btn.disabled = true; btn.textContent = 'Saving…';
+  try {
+    if (!ID) {
+      const r = await api('/api/cases', { method: 'POST', body: collect() });
+      location.href = '/case.html?id=' + r.case.id; return;
+    }
+    const r = await api('/api/case?id=' + ID, { method: 'PUT', body: extra || collect() });
+    C = r.case; fillForm(C); renderReminders(C.reminders); renderSide(C); $('#banner').innerHTML = ''; toast('Saved');
+  } catch (e) { if (e.message !== 'login') $('#banner').innerHTML = `<div class="banner err">${esc(e.message)}</div>`; }
+  finally { btn.disabled = false; btn.textContent = ID ? 'Save changes' : 'Create case'; }
+}
+async function markSent(i) { try { const r = await api('/api/case?id=' + ID, { method: 'PUT', body: { mark_sent: i } }); C = r.case; renderSide(C); } catch {} }
+
+$('#f').onsubmit = (e) => { e.preventDefault(); save(); };
+$('#paid').onclick = () => save({ state: C.state === 'paid' ? 'open' : 'paid' });
+$('#del').onclick = async () => { if (confirm('Delete this case?')) { await api('/api/case?id=' + ID, { method: 'DELETE' }); location.href = '/'; } };
+
+(async () => {
+  if (!ID) {
+    $('#save').textContent = 'Create case';
+    renderReminders([
+      { stage: 'Gentle', text: 'Hi {buyer}, a gentle reminder that invoice {invoice} for {amount} was due on {due_date}. You can view and pay here: {link}' },
+      { stage: 'Firm', text: 'Hi {buyer}, invoice {invoice} for {amount} is now {days_overdue} days overdue. Please share a payment date here: {link}' },
+      { stage: 'Final', text: 'Dear {buyer}, invoice {invoice} ({amount}) is {days_overdue} days past due. Under the MSMED Act, interest of {interest} has accrued. Please clear {total} or respond here: {link}' },
+    ]);
+    return;
+  }
+  // Existing case: lock the form and say "Loading" until the case arrives, so a slow first
+  // request (serverless cold start) never shows an empty "New case" form that could be saved.
+  const lock = (on) => { $('#f').querySelectorAll('input,textarea,button').forEach((el) => (el.disabled = on)); };
+  $('#title').textContent = 'Loading case…';
+  $('#reminders').innerHTML = '<div class="small muted">Loading…</div>';
+  lock(true);
+  const slow = setTimeout(() => { $('#banner').innerHTML = '<div class="banner">Waking the server up, this can take a few seconds the first time…</div>'; }, 2500);
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      C = (await api('/api/case?id=' + ID)).case;
+      clearTimeout(slow); $('#banner').innerHTML = '';
+      fillForm(C); renderReminders(C.reminders); renderSide(C); lock(false);
+      return;
+    } catch (e) {
+      if (e.message === 'login') return;
+      if (attempt === 3 || /not found/i.test(e.message)) {
+        clearTimeout(slow);
+        $('#title').textContent = 'Could not load case';
+        $('#banner').innerHTML = `<div class="banner err">${esc(e.message)} <a href="" onclick="location.reload();return false">Try again</a></div>`;
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 800 * attempt));
+    }
+  }
+})();
+</script>
+</body></html>

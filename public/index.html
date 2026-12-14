@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dues · PayPromise</title><link rel="stylesheet" href="/styles.css">
+</head><body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="/">Pay<span>Promise</span><small id="seller">&nbsp;</small></a>
+    <div style="display:flex;gap:8px">
+      <a class="btn primary" href="/case.html?new=1">+ New case</a>
+      <button class="btn ghost" onclick="logout()">Log out</button>
+    </div>
+  </header>
+
+  <div id="banner"></div>
+
+  <div class="grid stats">
+    <div class="card stat red"><div class="label">Outstanding</div><div class="value num" id="t-out">—</div><div class="small muted" id="t-overdue"></div></div>
+    <div class="card stat amber"><div class="label">MSMED interest accrued</div><div class="value num" id="t-int">—</div><div class="small muted">3× RBI bank rate, monthly compounding</div></div>
+    <div class="card stat"><div class="label">Broken promises</div><div class="value num" id="t-broken">—</div><div class="small muted" id="t-disp"></div></div>
+    <div class="card stat green"><div class="label">Promised next 7 days</div><div class="value num" id="t-week">—</div><div class="small muted" id="t-coll"></div></div>
+  </div>
+
+  <div class="card" style="margin-bottom:18px">
+    <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center">
+      <div><h3 style="margin:0">Connect your Claude</h3>
+        <div class="small muted">Claude → Settings → Connectors → Add custom connector → paste this URL.</div></div>
+      <div class="connect" style="min-width:280px;flex:1;max-width:520px"><code id="mcp">…</code><button class="btn sm" onclick="copy($('#mcp').textContent)">Copy</button></div>
+    </div>
+  </div>
+
+  <div class="toolbar">
+    <div class="chips" id="chips"></div>
+    <button class="btn sm" id="seed" style="display:none" onclick="seed()">Load sample data</button>
+  </div>
+  <div class="card" style="padding:4px 8px">
+    <table>
+      <thead><tr><th>Buyer</th><th class="hide-sm">Invoice</th><th class="r">Amount</th><th class="r hide-sm">Overdue</th><th class="r hide-sm">Interest</th><th>Status</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="6" class="empty muted">Loading…</td></tr></tbody>
+    </table>
+  </div>
+  <p class="small muted" style="margin-top:14px">PayPromise has no AI inside. Claude (your own plan) reads invoices and writes reminders over MCP; PayPromise stores cases, does the interest math, and hosts each buyer's live payment page.</p>
+</div>
+<script src="/app.js"></script>
+<script>
+let DATA = null, FILTER = 'open';
+const FILTERS = [['open','Open'],['broken','Promise broken'],['overdue','Overdue'],['promised','Promised'],['disputed','Disputed'],['not_due','Not due'],['paid','Paid'],['all','All']];
+
+function render() {
+  const t = DATA.totals;
+  $('#seller').textContent = DATA.seller;
+  $('#t-out').textContent = inr(t.outstanding);
+  $('#t-overdue').textContent = t.overdueCount + ' invoice' + (t.overdueCount === 1 ? '' : 's') + ' overdue';
+  $('#t-int').textContent = inr(t.interest);
+  $('#t-broken').textContent = t.brokenCount;
+  $('#t-disp').textContent = t.disputedCount + ' in dispute';
+  $('#t-week').textContent = inr(t.promisedThisWeek);
+  $('#t-coll').textContent = inr(t.collected) + ' collected so far';
+  $('#mcp').textContent = DATA.mcpUrl;
+  $('#banner').innerHTML = DATA.storage === 'memory' ? '<div class="banner warn">Storage is not connected (running in temporary memory). Add Upstash Redis in Vercel → Storage, then redeploy.</div>' : '';
+  $('#seed').style.display = DATA.cases.length ? 'none' : '';
+
+  const counts = {};
+  DATA.cases.forEach((c) => { counts[c.status] = (counts[c.status] || 0) + 1; });
+  counts.all = DATA.cases.length;
+  counts.open = DATA.cases.filter((c) => !['paid','written_off'].includes(c.status)).length;
+  $('#chips').innerHTML = FILTERS.map(([k, l]) => `<span class="chip ${k === FILTER ? 'on' : ''}" data-k="${k}">${l} ${counts[k] ? '· ' + counts[k] : ''}</span>`).join('');
+  $('#chips').querySelectorAll('.chip').forEach((el) => (el.onclick = () => { FILTER = el.dataset.k; render(); }));
+
+  const list = DATA.cases.filter((c) => FILTER === 'all' || (FILTER === 'open' ? !['paid','written_off'].includes(c.status) : c.status === FILTER));
+  $('#rows').innerHTML = list.length ? list.map((c) => `
+    <tr class="row" onclick="location.href='/case.html?id=${c.id}'">
+      <td><b>${esc(c.buyerName)}</b>${c.source === 'claude' ? '<span class="src">via Claude</span>' : ''}
+        <div class="small muted">${c.promiseDate ? 'Promised ' + fmtDate(c.promiseDate) : 'Due ' + fmtDate(c.dueDate)}</div></td>
+      <td class="hide-sm">${esc(c.invoiceNo || '—')}</td>
+      <td class="r num"><b>${inr(c.amount)}</b></td>
+      <td class="r num hide-sm">${c.daysOverdue ? c.daysOverdue + ' d' : '—'}</td>
+      <td class="r num hide-sm">${c.interest ? inr(c.interest) : '—'}</td>
+      <td>${pill(c.status)}</td>
+    </tr>`).join('') : `<tr><td colspan="6" class="empty muted">${DATA.cases.length ? 'Nothing here.' : 'No cases yet. Ask Claude: <i>"Sharma Traders owes me ₹1.8 lakh on invoice 214, due 1 Oct. Chase them."</i>'}</td></tr>`;
+}
+async function load() { DATA = await api('/api/cases'); render(); }
+async function seed() { await api('/api/cases', { method: 'POST', body: { seed: true } }); toast('Sample cases added'); load(); }
+load();
+setInterval(() => { if (!document.hidden) load().catch(() => {}); }, 15000); // live refresh: new Claude cases & buyer actions appear on their own
+</script>
+</body></html>

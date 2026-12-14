@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PayPromise Architecture</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Plan: cool paper, ink text, one deep-green accent (the app's brand) for "built", amber for "proposed". Single reading column, wide figures. */
+:root{
+  --bg:#f6f7f5; --surface:#ffffff; --ink:#18201b; --muted:#5d6760; --line:#d9ded9;
+  --accent:#1f6b43; --accent-2:#e3f0e8; --proposed:#a8641a; --proposed-2:#fbf0e2;
+  --display:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#121614; --surface:#1a201c; --ink:#e7ece8; --muted:#9aa59d; --line:#2c3530;
+    --accent:#5cc58a; --accent-2:#1d3527; --proposed:#e0a35a; --proposed-2:#3a2a17;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#121614; --surface:#1a201c; --ink:#e7ece8; --muted:#9aa59d; --line:#2c3530;
+  --accent:#5cc58a; --accent-2:#1d3527; --proposed:#e0a35a; --proposed-2:#3a2a17;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--body)}
+main{max-width:1000px;margin:0 auto;padding:40px 20px 72px;display:grid;gap:40px}
+.read{max-width:68ch}
+h1,h2,h3{font-family:var(--display);line-height:1.2;text-wrap:balance;margin:0}
+h1{font-size:34px;font-weight:700;letter-spacing:-.01em}
+h2{font-size:22px;font-weight:700;margin-bottom:12px}
+h3{font-size:16px;font-weight:600;margin-bottom:6px}
+p{margin:0 0 10px}
+.lede{font-size:18px;color:var(--muted);margin-top:10px}
+code,.mono{font-family:var(--mono);font-size:.88em}
+a{color:var(--accent)}
+a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header{display:grid;gap:14px}
+.meta{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:14px;color:var(--muted)}
+.meta b{color:var(--ink);font-weight:600}
+.legend{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:13px;color:var(--muted);margin:4px 0 12px}
+.key{display:inline-flex;align-items:center;gap:6px}
+.sw{width:22px;height:12px;border-radius:3px;border:2px solid var(--accent);background:var(--accent-2)}
+.sw.p{border:2px dashed var(--proposed);background:var(--proposed-2)}
+figure{margin:0;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px}
+.fig-scroll{overflow-x:auto}
+figure svg{display:block;width:100%;min-width:720px;height:auto;color:var(--ink)}
+figcaption{font-size:14px;color:var(--muted);margin-top:10px;max-width:80ch}
+ol.flow{margin:0;padding-left:22px;display:grid;gap:6px}
+ol.flow li::marker{font-weight:700;color:var(--accent)}
+.table-wrap{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line)}
+th{font-weight:600;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);background:var(--bg)}
+tr:last-child td{border-bottom:0}
+td:first-child{font-weight:600;white-space:nowrap}
+.tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.03em;padding:1px 7px;border-radius:999px;white-space:nowrap}
+.tag.b{background:var(--accent-2);color:var(--accent)}
+.tag.p{background:var(--proposed-2);color:var(--proposed)}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:18px}
+.panel ul{margin:0;padding-left:18px;display:grid;gap:6px;font-size:15px}
+.panel.built{border-top:4px solid var(--accent)}
+.panel.prop{border-top:4px solid var(--proposed)}
+@media (max-width:700px){ .cols{grid-template-columns:minmax(0,1fr)} h1{font-size:28px} main{padding:28px 16px 56px} td:first-child{white-space:normal} }
+@media (prefers-reduced-motion: reduce){ *{scroll-behavior:auto} }
+@page{size:A4;margin:14mm 12mm}
+@media print{
+  :root{--bg:#ffffff;--surface:#ffffff;--ink:#18201b;--muted:#4f5952;--line:#d4dad5;--accent:#1f6b43;--accent-2:#e3f0e8;--proposed:#a8641a;--proposed-2:#fbf0e2;color-scheme:light}
+  body{font-size:12.5px;line-height:1.5;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  main{max-width:none;padding:0;gap:22px}
+  h1{font-size:24px} h2{font-size:17px;margin-bottom:8px} .lede{font-size:13.5px}
+  .read{max-width:none}
+  .fig-scroll,.table-wrap{overflow:visible}
+  figure svg{min-width:0}
+  figure,.panel,tr,ol.flow li,.keep{break-inside:avoid}
+  h2{break-after:avoid}
+  .cols{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .panel{padding:12px} .panel ul{font-size:12px}
+  table{font-size:11.5px} th,td{padding:7px 9px} td:first-child{white-space:normal}
+  a{color:var(--ink);text-decoration:none}
+}
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1>PayPromise: architecture and implementation notes</h1>
+  <p class="lede read">A collections desk for Indian MSMEs that runs on the customer's own Claude. Claude reads invoices and writes reminders over MCP. PayPromise stores each unpaid invoice, calculates MSMED Act interest, hosts a live payment page for the buyer, and tracks promises and disputes. There is no AI inside the app.</p>
+  <div class="meta">
+    <span>Live app: <a href="https://paypromise.vercel.app">paypromise.vercel.app</a></span>
+    <span>Test login: <b>owner</b> / <b>demo123</b></span>
+    <span>MCP endpoint: <span class="mono">/api/mcp?key=…</span> (key in submission)</span>
+  </div>
+</header>
+
+<section>
+  <h2>1. What I built (version 1, live)</h2>
+  <div class="legend"><span class="key"><span class="sw"></span>Built and running</span><span class="key"><span class="sw p"></span>Outside the app (a person's own tool)</span></div>
+  <figure>
+    <div class="fig-scroll">
+    <svg viewBox="0 0 980 560" role="img" aria-label="Built architecture: the owner's Claude, the owner's browser and the buyer's phone each reach their own endpoint on Vercel; all three share one rules module that stores cases in Upstash Redis. WhatsApp and UPI are opened by links and sit outside the app.">
+      <defs>
+        <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+        <marker id="ahg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f6b43"/></marker>
+      </defs>
+      <g font-family="IBM Plex Sans, system-ui, sans-serif" fill="currentColor">
+
+        <!-- Actors -->
+        <g>
+          <rect x="20" y="40" width="180" height="66" rx="8" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <text x="110" y="68" text-anchor="middle" font-size="14" font-weight="600">Owner's Claude</text>
+          <text x="110" y="88" text-anchor="middle" font-size="11.5" opacity=".7">reads invoice, writes reminders</text>
+
+          <rect x="20" y="210" width="180" height="66" rx="8" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <text x="110" y="238" text-anchor="middle" font-size="14" font-weight="600">Owner (browser)</text>
+          <text x="110" y="258" text-anchor="middle" font-size="11.5" opacity=".7">dashboard, case editor</text>
+
+          <rect x="20" y="390" width="180" height="66" rx="8" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <text x="110" y="418" text-anchor="middle" font-size="14" font-weight="600">Buyer (phone)</text>
+          <text x="110" y="438" text-anchor="middle" font-size="11.5" opacity=".7">no account, no Claude</text>
+        </g>
+
+        <!-- Owner asks Claude -->
+        <line x1="70" y1="210" x2="70" y2="110" stroke="currentColor" stroke-width="1.4" marker-end="url(#ah)"/>
+        <text x="78" y="164" font-size="11.5">asks in chat</text>
+
+        <!-- WhatsApp hop (outside app) -->
+        <rect x="120" y="306" width="96" height="54" rx="8" fill="none" stroke="#a8641a" stroke-width="1.5" stroke-dasharray="5 4"/>
+        <text x="168" y="330" text-anchor="middle" font-size="12.5" font-weight="600">WhatsApp</text>
+        <text x="168" y="347" text-anchor="middle" font-size="11" opacity=".7">wa.me link</text>
+        <line x1="150" y1="276" x2="150" y2="302" stroke="currentColor" stroke-width="1.4" marker-end="url(#ah)"/>
+        <line x1="150" y1="360" x2="150" y2="386" stroke="currentColor" stroke-width="1.4" marker-end="url(#ah)"/>
+        <text x="30" y="352" font-size="11" opacity=".75">sends buyer</text>
+        <text x="30" y="366" font-size="11" opacity=".75">link by hand</text>
+
+        <!-- Vercel container -->
+        <rect x="262" y="20" width="478" height="456" rx="12" fill="#1f6b43" fill-opacity=".05" stroke="#1f6b43" stroke-width="1.5"/>
+        <text x="280" y="44" font-size="12.5" font-weight="700">VERCEL · serverless Node · zero npm packages · no AI keys</text>
+
+        <!-- Endpoints -->
+        <rect x="282" y="60" width="200" height="86" rx="8" fill="none" stroke="currentColor" stroke-width="1.5"/>
+        <text x="296" y="84" font-size="13.5" font-weight="600">/api/mcp</text>
+        <text x="296" y="103" font-size="11.5" opacity=".75">JSON-RPC, secret key in URL</text>
+        <text x="296" y="122" font-size="11.5" opacity=".75">create · list · get · update</text>
+        <text x="296" y="138" font-size="11" opacity=".6">no delete tool</text>
+
+        <rect x="282" y="200" width="200" height="86" rx="8" fill="none" stroke="currentColor" stroke-width="1.5"/>
+        <text x="296" y="224" font-size="13.5" font-weight="600">/api/cases, /api/case</text>
+        <text x="296" y="243" font-size="11.5" opacity=".75">login cookie (30 days)</text>
+        <text x="296" y="262" font-size="11.5" opacity=".75">list, create, edit, delete</text>
+        <text x="296" y="278" font-size="11" opacity=".6">+ /api/login</text>
+
+        <rect x="282" y="370" width="200" height="86" rx="8" fill="none" stroke="currentColor" stroke-width="1.5"/>
+        <text x="296" y="394" font-size="13.5" font-weight="600">/pay.html + /api/public</text>
+        <text x="296" y="413" font-size="11.5" opacity=".75">open, by case link</text>
+        <text x="296" y="432" font-size="11.5" opacity=".75">view · promise · dispute</text>
+        <text x="296" y="448" font-size="11" opacity=".6">"already paid" + UTR</text>
+
+        <!-- Actor -> endpoint arrows -->
+        <line x1="200" y1="73" x2="278" y2="88" stroke="currentColor" stroke-width="1.4" marker-end="url(#ah)"/>
+        <text x="206" y="66" font-size="11">MCP call</text>
+        <line x1="200" y1="243" x2="278" y2="243" stroke="currentColor" stroke-width="1.4" marker-end="url(#ah)"/>
+        <text x="208" y="236" font-size="11">HTTPS</text>
+        <line x1="200" y1="423" x2="278" y2="413" stroke="currentColor" stroke-width="1.4" marker-end="url(#ah)"/>
+        <text x="208" y="405" font-size="11">opens link</text>
+
+        <!-- Core -->
+        <rect x="532" y="150" width="190" height="168" rx="8" fill="#1f6b43" fill-opacity=".10" stroke="#1f6b43" stroke-width="1.8"/>
+        <text x="546" y="176" font-size="13.5" font-weight="700">lib/core.js</text>
+        <text x="546" y="198" font-size="11.5">validate input</text>
+        <text x="546" y="217" font-size="11.5">days overdue (IST)</text>
+        <text x="546" y="236" font-size="11.5">MSMED interest, 3× bank</text>
+        <text x="546" y="252" font-size="11.5">rate, monthly compounding</text>
+        <text x="546" y="271" font-size="11.5">status: broken / promised …</text>
+        <text x="546" y="290" font-size="11.5">fill reminder placeholders</text>
+        <text x="546" y="308" font-size="11" opacity=".65">calculated fresh on every read</text>
+
+        <!-- Endpoint -> core -->
+        <polyline points="482,103 506,103 506,190 528,190" fill="none" stroke="currentColor" stroke-width="1.4" marker-end="url(#ah)"/>
+        <line x1="482" y1="243" x2="528" y2="243" stroke="currentColor" stroke-width="1.4" marker-end="url(#ah)"/>
+        <polyline points="482,413 512,413 512,290 528,290" fill="none" stroke="currentColor" stroke-width="1.4" marker-end="url(#ah)"/>
+
+        <!-- Store -->
+        <rect x="532" y="376" width="190" height="60" rx="8" fill="none" stroke="currentColor" stroke-width="1.5"/>
+        <text x="546" y="400" font-size="13.5" font-weight="600">lib/store.js</text>
+        <text x="546" y="420" font-size="11.5" opacity=".75">one JSON doc per case</text>
+        <line x1="627" y1="318" x2="627" y2="372" stroke="currentColor" stroke-width="1.4" marker-end="url(#ah)"/>
+        <text x="634" y="350" font-size="11">save / load</text>
+
+        <!-- Redis -->
+        <rect x="780" y="372" width="180" height="68" rx="8" fill="none" stroke="currentColor" stroke-width="1.5"/>
+        <text x="870" y="398" text-anchor="middle" font-size="14" font-weight="600">Upstash Redis</text>
+        <text x="870" y="418" text-anchor="middle" font-size="11.5" opacity=".75">pp:case:&lt;id&gt; · pp:cases set</text>
+        <line x1="722" y1="406" x2="776" y2="406" stroke="currentColor" stroke-width="1.4" marker-end="url(#ah)"/>
+        <text x="728" y="398" font-size="11">REST</text>
+
+        <!-- Claude replies -->
+        <text x="780" y="90" font-size="12" font-weight="600">Claude gets back</text>
+        <text x="780" y="108" font-size="11.5" opacity=".8">summary + interest</text>
+        <text x="780" y="125" font-size="11.5" opacity=".8">owner dashboard link</text>
+        <text x="780" y="142" font-size="11.5" opacity=".8">buyer payment link</text>
+        <line x1="776" y1="116" x2="490" y2="116" stroke="currentColor" stroke-width="1" stroke-dasharray="3 3" opacity=".5"/>
+
+        <!-- UPI (outside app) -->
+        <rect x="560" y="496" width="230" height="52" rx="8" fill="none" stroke="#a8641a" stroke-width="1.5" stroke-dasharray="5 4"/>
+        <text x="675" y="518" text-anchor="middle" font-size="12.5" font-weight="600">Buyer's UPI app → seller's bank</text>
+        <text x="675" y="536" text-anchor="middle" font-size="11" opacity=".7">upi://pay deep link, amount prefilled</text>
+        <polyline points="110,456 110,522 556,522" fill="none" stroke="currentColor" stroke-width="1.4" marker-end="url(#ah)"/>
+        <text x="122" y="512" font-size="11">taps "Pay via UPI": money never touches the app</text>
+      </g>
+    </svg>
+    </div>
+    <figcaption>All three entry points share one rules module and one store, so a case Claude creates is the same case the owner edits and the buyer sees. WhatsApp and UPI are opened by links on the person's own device; the app never sends messages or handles money.</figcaption>
+  </figure>
+</section>
+
+<section class="read">
+  <h2>2. Data flow</h2>
+  <ol class="flow">
+    <li><b>Create.</b> The owner tells Claude about an unpaid invoice (typed or a photo). Claude extracts buyer, amount, invoice number and dates, writes three reminders (gentle, firm, final) using placeholders like <code>{interest}</code> and <code>{link}</code>, and calls <code>create_case</code>.</li>
+    <li><b>Store.</b> <code>/api/mcp</code> checks the key, <code>core.js</code> validates the input (amount required, dates as YYYY-MM-DD, phone normalised to +91), and the case is saved to Redis tagged <i>via Claude</i>. Claude gets back the dashboard link and the buyer link.</li>
+    <li><b>Edit.</b> The owner opens the dashboard, sees the case, and edits any field or reminder. Saving sends a PUT; the server recalculates and returns fresh numbers.</li>
+    <li><b>Send.</b> "Send on WhatsApp" opens WhatsApp with the reminder filled with today's numbers and the buyer's link, and marks that reminder as sent.</li>
+    <li><b>Buyer acts.</b> The buyer's page shows the amount and the interest built up so far. They can pay through their UPI app, promise a date, report "already paid" with a reference, or raise a dispute. Each action is written to the case timeline.</li>
+    <li><b>Time passes.</b> Nothing is scheduled: status and interest are worked out on every read, so a promise date that has passed shows as <i>Promise broken</i> the next time anyone looks.</li>
+    <li><b>Loop back.</b> The owner asks Claude "who broke their promise?". Claude calls <code>list_cases</code> with status <code>broken</code>, writes firmer reminders, and saves them with <code>update_case</code>. "Mark Gupta as paid" freezes the interest and moves the amount to collected.</li>
+  </ol>
+</section>
+
+<section>
+  <h2>3. Volopay versus partner responsibilities</h2>
+  <p class="read">"Volopay" is what we would build and own if PayPromise ran as a Volopay product for collecting receivables. "Partner" is a third party we rely on. The middle column shows who does that job in the version that is live today.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Job</th><th>Live version (built)</th><th>Production: Volopay owns</th><th>Production: partner owns</th></tr></thead>
+      <tbody>
+        <tr><td>Reading invoices, writing reminders</td><td>Customer's own Claude over MCP</td><td>MCP server, tool design, prompt guidance in tool descriptions</td><td><b>Anthropic / Claude</b> on the customer's plan (also ChatGPT via MCP)</td></tr>
+        <tr><td>Case records and history</td><td>PayPromise on Upstash Redis</td><td>Case ledger, audit trail, data retention, multi-tenant isolation</td><td>Cloud database and hosting in India (e.g. Postgres in Mumbai)</td></tr>
+        <tr><td>Interest and status rules</td><td>PayPromise (<code>core.js</code>)</td><td>MSMED rules engine, bank-rate history, escalation logic</td><td>RBI bank rate as the published input</td></tr>
+        <tr><td>Collecting money</td><td>UPI deep link to the seller's UPI ID; owner marks paid by hand</td><td>Reconciliation: match payments to invoices, auto-mark paid</td><td><b>Payment gateway / bank</b>: per-invoice UPI ID or virtual account, payment webhooks (NPCI rails)</td></tr>
+        <tr><td>Sending reminders</td><td>Owner taps a WhatsApp share link</td><td>Scheduling, cadence, opt-outs, message history</td><td><b>WhatsApp Business API provider</b> for approved templates and delivery receipts</td></tr>
+        <tr><td>Owner identity</td><td>One shared demo login; MCP secret key</td><td>Accounts, roles (owner, accountant), OAuth for the MCP connector</td><td>Identity provider; Udyam / GST lookup to verify MSME status</td></tr>
+        <tr><td>Legal escalation</td><td>Interest shown on the buyer page with the Act cited</td><td>Exportable case file (invoice, timeline, interest working)</td><td>MSME Samadhaan portal, CA / legal partners</td></tr>
+        <tr><td>Getting paid early (year 3)</td><td>Not built</td><td>Payment-behaviour scores per buyer</td><td>NBFC / TReDS partners for invoice financing</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="keep">
+  <h2>4. Built versus proposed production system</h2>
+  <div class="legend"><span class="key"><span class="sw"></span>Built (live today)</span><span class="key"><span class="sw p"></span>Proposed for production</span></div>
+  <figure>
+    <div class="fig-scroll">
+    <svg viewBox="0 0 980 400" role="img" aria-label="Production design: the built parts (MCP server, owner app, buyer page, rules engine) stay at the centre; proposed additions are OAuth accounts, a scheduler, payment reconciliation, an audit-logged database, and partners for payments, WhatsApp and financing.">
+      <defs>
+        <marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+      </defs>
+      <g font-family="IBM Plex Sans, system-ui, sans-serif" fill="currentColor">
+        <!-- Volopay boundary -->
+        <rect x="200" y="16" width="560" height="368" rx="12" fill="none" stroke="currentColor" stroke-width="1.2" opacity=".55"/>
+        <text x="216" y="40" font-size="12.5" font-weight="700">VOLOPAY (PayPromise)</text>
+
+        <!-- Built row -->
+        <g>
+          <rect x="220" y="60" width="122" height="62" rx="8" fill="#1f6b43" fill-opacity=".10" stroke="#1f6b43" stroke-width="1.6"/>
+          <text x="281" y="88" text-anchor="middle" font-size="12.5" font-weight="600">MCP server</text>
+          <text x="281" y="106" text-anchor="middle" font-size="11" opacity=".75">4 tools</text>
+
+          <rect x="356" y="60" width="122" height="62" rx="8" fill="#1f6b43" fill-opacity=".10" stroke="#1f6b43" stroke-width="1.6"/>
+          <text x="417" y="88" text-anchor="middle" font-size="12.5" font-weight="600">Owner app</text>
+          <text x="417" y="106" text-anchor="middle" font-size="11" opacity=".75">dashboard, editor</text>
+
+          <rect x="492" y="60" width="122" height="62" rx="8" fill="#1f6b43" fill-opacity=".10" stroke="#1f6b43" stroke-width="1.6"/>
+          <text x="553" y="88" text-anchor="middle" font-size="12.5" font-weight="600">Buyer page</text>
+          <text x="553" y="106" text-anchor="middle" font-size="11" opacity=".75">pay, promise, dispute</text>
+
+          <rect x="628" y="60" width="118" height="62" rx="8" fill="#1f6b43" fill-opacity=".10" stroke="#1f6b43" stroke-width="1.6"/>
+          <text x="687" y="88" text-anchor="middle" font-size="12.5" font-weight="600">Rules engine</text>
+          <text x="687" y="106" text-anchor="middle" font-size="11" opacity=".75">interest, status</text>
+        </g>
+
+        <!-- Proposed row -->
+        <g stroke="#a8641a" stroke-width="1.6" stroke-dasharray="5 4" fill="#a8641a" fill-opacity=".07">
+          <rect x="220" y="170" width="122" height="62" rx="8"/>
+          <rect x="356" y="170" width="122" height="62" rx="8"/>
+          <rect x="492" y="170" width="122" height="62" rx="8"/>
+          <rect x="628" y="170" width="118" height="62" rx="8"/>
+        </g>
+        <text x="281" y="198" text-anchor="middle" font-size="12.5" font-weight="600">Accounts + OAuth</text>
+        <text x="281" y="216" text-anchor="middle" font-size="11" opacity=".75">many sellers, roles</text>
+        <text x="417" y="198" text-anchor="middle" font-size="12.5" font-weight="600">Scheduler</text>
+        <text x="417" y="216" text-anchor="middle" font-size="11" opacity=".75">auto-nudges, digests</text>
+        <text x="553" y="198" text-anchor="middle" font-size="12.5" font-weight="600">Reconciliation</text>
+        <text x="553" y="216" text-anchor="middle" font-size="11" opacity=".75">webhook → mark paid</text>
+        <text x="687" y="198" text-anchor="middle" font-size="12.5" font-weight="600">Case file export</text>
+        <text x="687" y="216" text-anchor="middle" font-size="11" opacity=".75">for MSME Samadhaan</text>
+
+        <!-- Data layer -->
+        <rect x="220" y="280" width="258" height="62" rx="8" fill="#1f6b43" fill-opacity=".10" stroke="#1f6b43" stroke-width="1.6"/>
+        <text x="349" y="306" text-anchor="middle" font-size="12.5" font-weight="600">Redis store (built)</text>
+        <text x="349" y="324" text-anchor="middle" font-size="11" opacity=".75">one JSON document per case</text>
+        <rect x="492" y="280" width="254" height="62" rx="8" fill="#a8641a" fill-opacity=".07" stroke="#a8641a" stroke-width="1.6" stroke-dasharray="5 4"/>
+        <text x="619" y="306" text-anchor="middle" font-size="12.5" font-weight="600">Postgres + audit log</text>
+        <text x="619" y="324" text-anchor="middle" font-size="11" opacity=".75">Mumbai region, per-seller data</text>
+        <line x1="478" y1="311" x2="488" y2="311" stroke="currentColor" stroke-width="1.4" marker-end="url(#ah2)"/>
+        <text x="460" y="364" text-anchor="middle" font-size="11" opacity=".75">migrate</text>
+
+        <!-- Left actors -->
+        <text x="20" y="44" font-size="12.5" font-weight="700">CUSTOMERS</text>
+        <rect x="20" y="60" width="150" height="50" rx="8" fill="none" stroke="currentColor" stroke-width="1.4"/>
+        <text x="95" y="90" text-anchor="middle" font-size="12.5" font-weight="600">Owner's Claude</text>
+        <rect x="20" y="130" width="150" height="50" rx="8" fill="none" stroke="currentColor" stroke-width="1.4"/>
+        <text x="95" y="160" text-anchor="middle" font-size="12.5" font-weight="600">Owner, accountant</text>
+        <rect x="20" y="200" width="150" height="50" rx="8" fill="none" stroke="currentColor" stroke-width="1.4"/>
+        <text x="95" y="230" text-anchor="middle" font-size="12.5" font-weight="600">Buyer</text>
+        <line x1="170" y1="85" x2="216" y2="85" stroke="currentColor" stroke-width="1.4" marker-end="url(#ah2)"/>
+        <line x1="170" y1="155" x2="216" y2="200" stroke="currentColor" stroke-width="1.4" marker-end="url(#ah2)"/>
+        <line x1="170" y1="225" x2="216" y2="225" stroke="currentColor" stroke-width="1.4" marker-end="url(#ah2)"/>
+
+        <!-- Right partners -->
+        <text x="790" y="44" font-size="12.5" font-weight="700">PARTNERS</text>
+        <g stroke="#a8641a" stroke-width="1.4" stroke-dasharray="5 4" fill="none">
+          <rect x="790" y="60" width="172" height="50" rx="8"/>
+          <rect x="790" y="130" width="172" height="50" rx="8"/>
+          <rect x="790" y="200" width="172" height="50" rx="8"/>
+          <rect x="790" y="270" width="172" height="50" rx="8"/>
+        </g>
+        <text x="876" y="83" text-anchor="middle" font-size="12" font-weight="600">Anthropic (Claude)</text>
+        <text x="876" y="100" text-anchor="middle" font-size="10.5" opacity=".7">customer pays, used today</text>
+        <text x="876" y="153" text-anchor="middle" font-size="12" font-weight="600">Payment gateway / bank</text>
+        <text x="876" y="170" text-anchor="middle" font-size="10.5" opacity=".7">UPI per invoice, webhooks</text>
+        <text x="876" y="223" text-anchor="middle" font-size="12" font-weight="600">WhatsApp Business API</text>
+        <text x="876" y="240" text-anchor="middle" font-size="10.5" opacity=".7">template messages</text>
+        <text x="876" y="293" text-anchor="middle" font-size="12" font-weight="600">NBFC / TReDS</text>
+        <text x="876" y="310" text-anchor="middle" font-size="10.5" opacity=".7">invoice financing (year 3)</text>
+        <polyline points="786,150 553,150 553,166" fill="none" stroke="currentColor" stroke-width="1.2" marker-end="url(#ah2)" opacity=".8"/>
+        <text x="640" y="145" font-size="10.5" opacity=".8">paid event</text>
+        <polyline points="417,232 417,254 770,254 770,240 786,240" fill="none" stroke="currentColor" stroke-width="1.2" marker-end="url(#ah2)" opacity=".8"/>
+        <text x="560" y="249" font-size="10.5" opacity=".8">sends due reminders</text>
+      </g>
+    </svg>
+    </div>
+    <figcaption>The four green parts are live today and stay at the centre. Production adds the dashed parts: proper accounts, a scheduler that sends reminders through WhatsApp's business API, payment reconciliation from a gateway webhook, a case-file export for legal escalation, and an India-region database with an audit log.</figcaption>
+  </figure>
+</section>
+
+<section class="cols">
+  <div class="panel built">
+    <h3>Tools used</h3>
+    <ul>
+      <li><b>Node.js</b> serverless functions and plain HTML/CSS/JS, with zero npm packages</li>
+      <li><b>MCP</b> (Model Context Protocol), hand-written JSON-RPC over HTTP; protocol versions 2024-11-05 to 2025-06-18</li>
+      <li><b>Vercel</b> for hosting and deploys (CLI)</li>
+      <li><b>Upstash Redis</b> through its REST API</li>
+      <li><b>WhatsApp</b> share links and <b>UPI</b> deep links, no paid APIs</li>
+      <li><b>Claude Code</b> helped write the code (allowed by the brief); <b>Claude</b> is the customer's AI over MCP</li>
+    </ul>
+  </div>
+  <div class="panel built">
+    <h3>Assumptions</h3>
+    <ul>
+      <li>The seller is an MSME registered on Udyam, so the MSMED Act's 45-day rule and interest apply</li>
+      <li>RBI bank rate is 5.75%, giving 17.25% a year interest; set as a config value</li>
+      <li>One seller per deployment, with one UPI ID</li>
+      <li>Buyers in India use WhatsApp and a UPI app on their phone</li>
+      <li>All dates follow Indian time (IST)</li>
+      <li>The owner checks their bank before marking a case paid</li>
+    </ul>
+  </div>
+  <div class="panel prop">
+    <h3>Limitations of the live version</h3>
+    <ul>
+      <li>Single shared login; the MCP key in the URL is the only protection for Claude access</li>
+      <li>Reminders are sent by hand; nothing goes out on a schedule</li>
+      <li>Payments are not reconciled; "already paid" only notifies the owner</li>
+      <li>UPI button collects the invoice amount, not the interest</li>
+      <li>Hosted in the US region; first load after idle can take up to about 10 seconds</li>
+      <li>Simultaneous edits: the last save wins; dashboard edits are not shown in the timeline</li>
+    </ul>
+  </div>
+  <div class="panel prop">
+    <h3>Next steps</h3>
+    <ul>
+      <li>Accounts for many sellers, and OAuth for the Claude connector</li>
+      <li>Per-invoice UPI collection with webhooks, so cases close themselves when paid</li>
+      <li>Scheduled WhatsApp reminders through an approved business provider</li>
+      <li>Move to Postgres in Mumbai with an audit log</li>
+      <li>One-click case file for MSME Samadhaan</li>
+      <li>Buyer payment-behaviour scores, leading to invoice financing with partners</li>
+    </ul>
+  </div>
+</section>
+
+</main>
+</body>
+</html>

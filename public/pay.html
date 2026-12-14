@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Invoice payment</title><link rel="stylesheet" href="/styles.css">
+<meta name="robots" content="noindex">
+</head><body>
+<div class="pay" id="root"><div class="card empty muted">Loading invoice…</div></div>
+<script src="/app.js"></script>
+<script>
+const ID = new URLSearchParams(location.search).get('id') || location.pathname.split('/').filter(Boolean).pop();
+let INV = null;
+
+function view() {
+  const v = INV;
+  const closed = v.status === 'paid' || v.status === 'written_off';
+  const statusLine = {
+    paid: '<div class="banner ok"><b>Paid.</b> Thank you — this invoice is settled.</div>',
+    promised: `<div class="banner warn">You promised to pay by <b>${fmtDate(v.promiseDate)}</b>. Thank you!</div>`,
+    broken: `<div class="banner err">The promised date (<b>${fmtDate(v.promiseDate)}</b>) has passed. Please pay or set a new date.</div>`,
+    disputed: '<div class="banner" style="background:var(--blue-2);color:var(--blue)">Your dispute has been shared with the seller. They will get back to you.</div>',
+    overdue: `<div class="banner err">This invoice is <b>${v.daysOverdue} days overdue</b>.</div>`,
+    not_due: `<div class="banner ok">Due on <b>${fmtDate(v.dueDate)}</b>.</div>`,
+  }[v.status] || '';
+
+  $('#root').innerHTML = `
+  <div class="invoice">
+    <div class="tophead"><div class="from">Payment request from</div><div class="seller">${esc(v.seller)}</div></div>
+    <div class="body">
+      ${statusLine}
+      <div class="small muted">To ${esc(v.buyerName)}${v.invoiceNo ? ' · Invoice ' + esc(v.invoiceNo) : ''}</div>
+      <div class="amount num">${inr(v.amount)}</div>
+      <div class="kv"><span>Invoice date</span><b>${fmtDate(v.invoiceDate)}</b></div>
+      <div class="kv"><span>Due date</span><b>${fmtDate(v.dueDate)}</b></div>
+      ${v.interest > 0 && !closed ? `<div class="kv"><span>Late-payment interest so far</span><b class="num">${inr(v.interest)}</b></div>` : ''}
+      ${v.interest > 0 && !closed ? `<div class="law">Under Sections 15–16 of the MSMED Act, 2006, payments to MSME suppliers are due within the agreed date (max 45 days). Late payments carry compound interest at three times the RBI bank rate. Paying now stops further interest.</div>` : ''}
+      ${closed ? '' : `
+      <div class="actions">
+        ${v.upiLink ? `<a class="btn primary" href="${v.upiLink}">Pay ${inr(v.amount)} via UPI</a><div class="small muted" style="text-align:center">UPI ID: <b>${esc(v.upi)}</b> <a href="#" onclick="copy('${esc(v.upi)}');return false">copy</a></div>` : ''}
+        <details class="box" ${v.status === 'broken' ? 'open' : ''}><summary>Can't pay today? Promise a date</summary>
+          <form id="pf" class="grid">
+            <div><label>I will pay by</label><input type="date" name="date" required min="${new Date().toISOString().slice(0,10)}"></div>
+            <div><label>Note (optional)</label><input name="note" placeholder="e.g. after our client pays us"></div>
+            <button class="btn">Send promise</button>
+          </form></details>
+        <details class="box"><summary>Already paid?</summary>
+          <form id="cf" class="grid">
+            <div><label>UTR / reference number</label><input name="ref" required></div>
+            <button class="btn">Tell the seller</button>
+          </form></details>
+        ${v.disputeOpen ? '' : `<details class="box"><summary>Something wrong with this invoice?</summary>
+          <form id="df" class="grid">
+            <div><label>What is the issue?</label><textarea name="reason" required placeholder="e.g. 2 items were damaged"></textarea></div>
+            <button class="btn">Raise a dispute</button>
+          </form></details>`}
+      </div>`}
+      <div id="msg" style="margin-top:12px"></div>
+    </div>
+  </div>
+  <div class="foot">Secured by <b>PayPromise</b> · helping small businesses get paid on time</div>`;
+
+  const bind = (sel, action, fields) => {
+    const f = $(sel); if (!f) return;
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const body = { action }; fields.forEach((k) => (body[k] = f[k].value));
+      try {
+        INV = (await api('/api/public?id=' + ID, { method: 'POST', body, public: true })).invoice;
+        view();
+        $('#msg').innerHTML = `<div class="banner ok">${action === 'promise' ? 'Promise sent. Thank you!' : action === 'dispute' ? 'Dispute sent to the seller.' : 'Thanks! The seller has been told.'}</div>`;
+      } catch (err) { $('#msg').innerHTML = `<div class="banner err">${esc(err.message)}</div>`; }
+    };
+  };
+  bind('#pf', 'promise', ['date', 'note']);
+  bind('#df', 'dispute', ['reason']);
+  bind('#cf', 'paid_claim', ['ref']);
+}
+
+(async () => {
+  try { INV = (await api('/api/public?id=' + encodeURIComponent(ID), { public: true })).invoice; view(); }
+  catch (e) { $('#root').innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
+})();
+</script>
+</body></html>

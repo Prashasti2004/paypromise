@@ -1,0 +1,8 @@
+{
+  "name": "paypromise",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Collections desk for Indian MSMEs. Runs on the customer's own Claude via MCP. No AI inside.",
+  "scripts": { "dev": "node dev.js" },
+  "engines": { "node": ">=18" }
+}
